@@ -8815,6 +8815,21 @@ window.__dccQuestionnaireStaticEvaluated=typeof window.dccOpenInitialQuestionnai
 <script src="./coach-billing-v1.js?v=20261006-billing-v6"></script>
 
 <script>
+// Guard the live coach editor even when a later module owns the save handler.
+document.addEventListener('click',function(e){
+  const button=e.target?.closest?.('button[onclick]');
+  if(!button)return;
+  const action=button.getAttribute('onclick')||'';
+  const match=action.match(/^(?:window\.)?(?:dccSaveRoutine|dccSendRoutineToClient)\(['"]([^'"]+)['"]\)/);
+  if(!match)return;
+  const routine=data?.routines?.[match[1]]||[];
+  for(const [di,day] of routine.entries()){
+    const invalid=(day.exercises||[]).find(ex=>!(/^[1-9][0-9]*$/.test(String(ex?.sets??'').trim())));
+    if(invalid){e.preventDefault();e.stopImmediatePropagation();toast('Día '+(di+1)+' · '+(invalid.name||'Ejercicio')+': indica el número de series antes de guardar.');return;}
+  }
+},true);
+</script>
+<script>
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', function () {
     navigator.serviceWorker.register('/service-worker.js', { updateViaCache: 'none' })
