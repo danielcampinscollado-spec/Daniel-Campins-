@@ -6386,6 +6386,7 @@ async function openApp(app){
 
 }
 function logout(){
+if(window.activeWorkout)dccPersistWorkoutDraft();
 /* Limpiar estado efímero antes de una nueva sesión. La capa de autenticación
    se encarga de cerrar Supabase; aquí evitamos que una reentrada herede
    navegación, entrenamiento o polling del usuario anterior. */
@@ -6613,6 +6614,7 @@ function showClient(screen){
   if(screen==="training"&&!dccClientModuleAllowed(c,"training")){dccRenderPlanLocked("training");return}
   if(screen==="food"&&!dccClientModuleAllowed(c,"nutrition")){dccRenderPlanLocked("nutrition");return}
 
+  if(screen==="training" && !window.activeWorkout)window.activeWorkout=dccRestoreWorkoutDraft(currentClientId);
   if(screen==="training" && !window.activeWorkout && typeof window.dccOpenClientTrainingPremium==="function"){
     window.dccOpenClientTrainingPremium();
     return;
@@ -7220,7 +7222,26 @@ if(screen==="progress"){
 main.innerHTML=html;
 
 }
+function dccWorkoutDraftKey(id){return "dcc-workout-draft-v1:"+String(id);}
+function dccPersistWorkoutDraft(){
+  const w=window.activeWorkout;if(!w||!w.clientId||w.__dccHistorySaved)return false;
+  try{localStorage.setItem(dccWorkoutDraftKey(w.clientId),JSON.stringify(w));return true;}catch(e){console.warn("DCC workout draft:",e);return false;}
+}
+function dccClearWorkoutDraft(id){try{localStorage.removeItem(dccWorkoutDraftKey(id));}catch(e){console.warn(e)}}
+function dccRestoreWorkoutDraft(id){
+  try{const w=JSON.parse(localStorage.getItem(dccWorkoutDraftKey(id))||"null");
+    if(!w||String(w.clientId)!==String(id)||!Array.isArray(w.exercises)||!w.exercises.length||!Array.isArray(w.sets)||!Array.isArray(w.completedExercises)||!Number.isInteger(w.currentExercise)||w.currentExercise<0||w.currentExercise>w.exercises.length)return null;
+    return w;
+  }catch(e){return null;}
+}
+function dccNormalizeWorkoutSets(ex){
+  if(!ex)return;
+  if(!/^[1-9][0-9]*$/.test(String(ex.sets??"").trim())){ex.sets="3";ex.__dccSetsFallback=true;}
+}
 function startWorkout(dayIndex){
+  const pending=dccRestoreWorkoutDraft(currentClientId);
+  if(pending){window.activeWorkout=pending;renderWorkoutSession();return;}
+
 
   const routine = data.routines[currentClientId] || [];
   const day = routine[Number(dayIndex)];
@@ -7242,6 +7263,8 @@ function startWorkout(dayIndex){
     }=canonical||{};
     return {
     ...base,
+    sets:/^[1-9][0-9]*$/.test(String(base.sets??'').trim())?String(base.sets).trim():'3',
+    __dccSetsFallback:!(/^[1-9][0-9]*$/.test(String(base.sets??'').trim())),
     restBetweenSets:
       day.restBetweenSetsGlobal !== undefined
         ? Math.max(0,parseInt(day.restBetweenSetsGlobal)||0)
@@ -7276,6 +7299,7 @@ function startWorkout(dayIndex){
 function renderWorkoutSession(){
 
   const workout=window.activeWorkout;
+  if(workout){dccNormalizeWorkoutSets(workout.exercises?.[workout.currentExercise]);dccPersistWorkoutDraft();}
 
   if(!workout)return;
 
@@ -8007,6 +8031,7 @@ function saveWorkoutSet(){
   const exercise=workout.exercises[workout.currentExercise];
   if(!exercise)return;
 
+  dccNormalizeWorkoutSets(exercise);
   // Save-series is a user tap: unlock the sound here, before any async timer.
   dccUnlockWorkoutAudio();
   const kgInput=document.getElementById("workout-kg");
@@ -8117,8 +8142,8 @@ function saveWorkoutSet(){
     return;
   }
 
-  const plannedSets=parseInt(exercise?.sets)||0;
-  if(plannedSets&&workout.sets.length>=plannedSets){toast("Ya has completado todas las series");return;}
+  const plannedSets=parseInt(exercise?.sets)||3;
+  if(workout.sets.length>=plannedSets){toast("Ya has completado todas las series");return;}
   workout.sets.push({kg:kgValue,reps:repsValue});
   const restSeconds=Math.max(0,parseInt(exercise?.restBetweenSets)||0);
   if(restSeconds>0){workout.restUntil=Date.now()+restSeconds*1000;workout.restMode="set";renderWorkoutSession();startRestTimer();toast(`Serie guardada · Descanso ${restSeconds} s`);}
@@ -8393,6 +8418,7 @@ const totalDays =
 
   };
 
+  dccPersistWorkoutDraft();
   /* Guardar definitivamente en Supabase antes de confirmar la sesión local. */
   window.__dccWorkoutSaving=true;
   try{
@@ -8411,6 +8437,8 @@ const totalDays =
     return;
   }
   window.__dccWorkoutSaving=false;
+  workout.__dccHistorySaved=true;
+  dccClearWorkoutDraft(workout.clientId);
 
   /* Mantener también copia local */
 
@@ -8466,16 +8494,16 @@ function cancelWorkout(){
 
   if(!workout)return;
 
-  const confirmExit=
-    confirm("¿Quieres salir del entrenamiento? Se perderán las series realizadas.");
+  const confirmExit=confirm("¿Quieres pausar el entrenamiento? Podrás continuar donde lo dejaste en este dispositivo.");
 
   if(!confirmExit)return;
+  if(!dccPersistWorkoutDraft()){toast('No se pudo guardar la sesión en este dispositivo. No salgas todavía.');return;}
 
 clearInterval(window.restTimerInterval);
 window.restTimerInterval=null;
 
 window.activeWorkout=null;
-  showClient("training");
+  showClient("home");
 }
 
 
@@ -8776,7 +8804,7 @@ window.__dccQuestionnaireStaticEvaluated=typeof window.dccOpenInitialQuestionnai
 <script src="./coach-ai-plan-assistant-v1.js?v=20261118-ai-timeout-ui1"></script>
 <script src="./training-superset-v1.js?v=20261003-library-authority1"></script>
 <script src="./client-training.js?v=20261116-weekly-repeat-optin1"></script>
-<script src="./workout-session-premium-v3.js?v=20261116-alt-session-only2"></script>
+<script src="./workout-session-premium-v3.js?v=20261128-draft-protection1"></script>
 <script src="./workout-alternatives-v1.js?v=20261116-alt-session-only2"></script>
 <script src="./client-home-authority-final-v1.js?v=20261001-home-checkin-mobile1"></script>
 

@@ -224,6 +224,8 @@
     const main=document.getElementById('client-main');
     if(!main)return;
     const exercise=workout.exercises?.[workout.currentExercise];
+    if(typeof window.dccNormalizeWorkoutSets==='function')window.dccNormalizeWorkoutSets(exercise);
+    if(typeof window.dccPersistWorkoutDraft==='function')window.dccPersistWorkoutDraft();
     if(!exercise){if(typeof window.finishWorkout==='function')window.finishWorkout();return;}
 
     document.body.classList.add('dcc-workout-mode');
@@ -232,7 +234,7 @@
     const supersetMembers=supersetId?workout.exercises.map((ex,index)=>({ex,index})).filter(x=>x.ex?.supersetId===supersetId).sort((a,b)=>(Number(a.ex.supersetOrder)||0)-(Number(b.ex.supersetOrder)||0)):[];
     const supersetPos=supersetId?Math.max(0,supersetMembers.findIndex(x=>x.index===workout.currentExercise)):0;
     const supersetState=supersetId?(workout.supersetState?.[supersetId]||{round:1,entries:{}}):null;
-    const planned=Math.max(0,parseInt(supersetId?(exercise.supersetRounds||exercise.sets):exercise.sets)||0);
+    const planned=Math.max(1,parseInt(supersetId?(exercise.supersetRounds||exercise.sets):exercise.sets)||3);
     const restPauseState=exercise.restPause?(workout.restPauseState?.[String(workout.currentExercise)]||null):null;
     const completed=supersetId?Math.max(0,(Number(supersetState?.round)||1)-1):exercise.restPause?Math.max(workout.sets.length,Number(restPauseState?.seriesCompleted)||0):workout.sets.length;
     const finished=planned>0&&completed>=planned;

@@ -16,7 +16,9 @@
     }
   }
 
+  function invalidExercise(routine){for(const [di,day] of (routine||[]).entries())for(const ex of (day.exercises||[])){if(!/^[1-9][0-9]*$/.test(String(ex?.sets??'').trim()))return 'Día '+(di+1)+' · '+(ex?.name||'Ejercicio')+': configura el número de series.';}return '';}
   async function writeRoutine(id,routine){
+    const invalid=invalidExercise(routine);if(invalid)throw new Error(invalid);
     const database=db();
     if(!database)throw new Error('No hay conexión con el servidor');
     const result=await database.from('client_routines').upsert({
@@ -58,6 +60,7 @@
 
   window.dccSendRoutineToClient=async function(id){
     const d=appData(),routine=clone(d.routines?.[id])||[],client=d?.clients?.find?.(x=>String(x?.id)===String(id))||{},required=Math.max(1,Math.min(7,parseInt(client?.preferred_training_days,10)||routine.length||1)),configured=routine.filter(x=>Array.isArray(x?.exercises)&&x.exercises.length>0).length;
+    const invalid=invalidExercise(routine);if(invalid){notify(invalid);return false;}
     if(configured<required){notify('Completa todos los días de entrenamiento antes de enviar la rutina');return false}
     const database=db();if(!database){notify('Sin conexión con el servidor');return false}
     try{
@@ -96,6 +99,7 @@
       if(window.__dccTrainingBackup!==undefined&&String(window.__dccTrainingBackupClient||'')===String(id))backup=JSON.parse(window.__dccTrainingBackup);
     }catch(_){backup=null}
 
+    const invalid=invalidExercise(draft);if(invalid){notify(invalid);return false;}
     try{
       await writeRoutine(id,draft);
       applyRoutine(id,draft);
